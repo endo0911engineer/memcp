@@ -309,16 +309,26 @@ def ingest_new() -> None:
 @click.argument("path")
 def ingest(path: str) -> None:
     """Ingest a specific session log file into the database."""
-    from memcp.ingest.parsers.claude import parse as claude_parse
+    from memcp.config import load as load_config
     from memcp.ingest.pipeline import ingest_one
+    from memcp.ingest.sources import resolve_source
 
     log_path = Path(path)
     if not log_path.exists():
         click.echo(f"Error: file not found: {path}", err=True)
         sys.exit(1)
 
+    source = resolve_source(load_config(), log_path)
+    if source is None:
+        click.echo(
+            f"Error: {path} is not under any configured source's scan_dir "
+            "(see ~/.agent-memory/config.yaml)",
+            err=True,
+        )
+        sys.exit(1)
+
     conn = _open_conn()
-    result = ingest_one(conn, log_path, claude_parse)
+    result = ingest_one(conn, log_path, source.parse_fn)
     conn.close()
 
     if not result.was_new:

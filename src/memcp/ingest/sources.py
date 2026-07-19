@@ -6,6 +6,7 @@ To add a new agent (e.g. Cursor):
 3. Register it in ``get_sources()`` below.
 """
 
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -58,3 +59,36 @@ def get_sources(cfg: Config) -> list[Source]:
     #     sources.append(Source(name="cursor", scan_dir=scan_dir, parse_fn=cursor_parse))
 
     return sources
+
+
+def resolve_source(cfg: Config, path: Path) -> Source | None:
+    """Return the configured Source whose scan_dir contains *path*, if any.
+
+    Used by manual single-file ingestion entry points (the `ingest` CLI
+    command, the `ingest_session` MCP tool) to pick the right parser instead
+    of guessing — unlike `ingest-new`, which already knows a log's source
+    because it found it by walking that source's scan_dir directly.
+    """
+    resolved = _normalize(path)
+    for source in get_sources(cfg):
+        try:
+            resolved.relative_to(_normalize(source.scan_dir))
+        except ValueError:
+            continue
+        return source
+    return None
+
+
+def _normalize(path: Path) -> Path:
+    """Absolute, lexically-normalized path — deliberately does not resolve symlinks.
+
+    `Path.resolve()` follows symlinks, which can make a path nested under a
+    scan_dir (via a symlinked subdirectory, or a symlinked ancestor like
+    macOS's /tmp -> /private/tmp) appear to live somewhere else entirely once
+    dereferenced, even though it's genuinely inside the scan_dir as written.
+    Paths reaching `resolve_source` come from `rglob`-style directory walks
+    or are copied from one, so comparing them as written (after only
+    expanding `~` and collapsing `..`/`.`) matches how they were actually
+    discovered.
+    """
+    return Path(os.path.abspath(path.expanduser()))

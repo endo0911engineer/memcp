@@ -8,6 +8,8 @@ from unittest.mock import patch
 import pytest
 
 import memcp.mcp.server as server
+from memcp.ingest.parsers.claude import parse as claude_parse
+from memcp.ingest.sources import Source
 from memcp.storage import repository as repo
 from memcp.storage.db import connect, init_schema
 from memcp.storage.models import Message, Session, ToolCall
@@ -57,6 +59,9 @@ def _stored_session(
 
 
 class TestIngestSession:
+    def _make_sources(self, scan_dir: Path) -> list[Source]:
+        return [Source(name="claude_code", scan_dir=scan_dir, parse_fn=claude_parse)]
+
     def test_ingest_real_log(self, tmp_path: Path, db: sqlite3.Connection) -> None:
         session_id = "test-ingest-abc"
         log = tmp_path / f"{session_id}.jsonl"
@@ -79,7 +84,8 @@ class TestIngestSession:
         ]
         log.write_text("\n".join(json.dumps(r) for r in records))
 
-        result = server.ingest_session(str(log))
+        with patch("memcp.ingest.sources.get_sources", return_value=self._make_sources(tmp_path)):
+            result = server.ingest_session(str(log))
 
         assert "Fix login bug" in result
         assert "Messages   : 1" in result
@@ -88,6 +94,19 @@ class TestIngestSession:
     def test_ingest_missing_file(self) -> None:
         result = server.ingest_session("/nonexistent/path/session.jsonl")
         assert "Error" in result
+
+    def test_ingest_path_outside_any_source_errors(
+        self, tmp_path: Path, db: sqlite3.Connection
+    ) -> None:
+        log = tmp_path / "unknown-session.jsonl"
+        log.write_text("{}")
+        other_dir = tmp_path / "not-a-scan-dir"
+        other_dir.mkdir()
+
+        with patch("memcp.ingest.sources.get_sources", return_value=self._make_sources(other_dir)):
+            result = server.ingest_session(str(log))
+
+        assert "not under any configured source" in result
 
     def test_ingest_duplicate_is_skipped(self, tmp_path: Path, db: sqlite3.Connection) -> None:
         session_id = "dup-session"
@@ -110,8 +129,9 @@ class TestIngestSession:
         ]
         log.write_text("\n".join(json.dumps(r) for r in records))
 
-        server.ingest_session(str(log))
-        result = server.ingest_session(str(log))
+        with patch("memcp.ingest.sources.get_sources", return_value=self._make_sources(tmp_path)):
+            server.ingest_session(str(log))
+            result = server.ingest_session(str(log))
 
         assert "Already ingested" in result
 
