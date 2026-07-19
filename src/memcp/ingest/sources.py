@@ -40,6 +40,16 @@ def get_sources(cfg: Config) -> list[Source]:
             Source(name="claude_code", scan_dir=scan_dir, parse_fn=claude_parse, since=since)
         )
 
+    # ── Codex CLI ─────────────────────────────────────────────────────────────
+    codex = raw.get("codex", {})
+    if isinstance(codex, dict) and codex.get("enabled", True):
+        from memcp.ingest.parsers.codex import parse as codex_parse
+
+        scan_dir = Path(str(codex.get("scan_dir", "~/.codex/sessions"))).expanduser()
+        since_raw = codex.get("since")
+        since = datetime.fromisoformat(str(since_raw)) if since_raw else None
+        sources.append(Source(name="codex", scan_dir=scan_dir, parse_fn=codex_parse, since=since))
+
     # ── Future agents ─────────────────────────────────────────────────────────
     # cursor = raw.get("cursor", {})
     # if isinstance(cursor, dict) and cursor.get("enabled", False):
