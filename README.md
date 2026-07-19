@@ -79,6 +79,19 @@ Then **restart Claude Code**. That's it.
 4. Adds a SessionEnd hook to `~/.claude/settings.json` for automatic ingestion
 5. (Future sessions are now ingested automatically on end)
 
+### Codex CLI
+
+If `codex` is found on your `PATH`, `memcp setup` also wires up Codex CLI:
+
+- Registers the MCP server via `codex mcp add` (stored in `~/.codex/config.toml`) — this part works today: Codex can call `search_memory`, `read_session`, etc. immediately.
+- Writes a `SessionEnd` hook to `~/.codex/hooks.json` that would run `memcp ingest-new` automatically when a Codex session ends.
+
+**The `SessionEnd` hook does not currently do anything.** As of Codex CLI 0.144.6, `SessionEnd` isn't a recognized hook event yet — it doesn't appear in the CLI's own `/hooks` listing, and we verified empirically that hooks in `~/.codex/hooks.json` aren't invoked (tested with the supported `Stop` event too; it didn't fire under `codex exec`, whereas the equivalent SessionEnd hook works for Claude Code). We still write the entry because it's harmless and forward-compatible: once Codex ships real support for the event, it'll start working with no changes needed on memcp's side.
+
+Until then, Codex sessions aren't ingested automatically. Two practical options:
+- Run `memcp ingest-new` manually whenever you want Codex sessions picked up.
+- If you also use Claude Code, its `SessionEnd` hook already scans *all* configured sources on every run — so ending a Claude Code session also picks up any new Codex logs.
+
 ---
 
 ## MCP tools
@@ -119,6 +132,11 @@ memcp ingest ~/.claude/projects/<project>/<session-id>.jsonl
 sources:
   claude_code:
     scan_dir: ~/.claude/projects   # where Claude Code stores session logs
+    enabled: true
+    since: "2026-07-01T13:45:00+00:00"   # optional; only ingest logs modified after this time
+
+  codex:
+    scan_dir: ~/.codex/sessions    # where Codex CLI stores rollout session logs
     enabled: true
     since: "2026-07-01T13:45:00+00:00"   # optional; only ingest logs modified after this time
 ```
@@ -163,6 +181,7 @@ memcp is designed to support multiple agents. Each agent needs:
 
 ### Near-term
 - [ ] `memcp status` — show ingestion stats (sessions stored, last ingested, DB size)
+- [x] Codex CLI support — parse Codex CLI rollout session logs
 - [ ] Cursor support — parse Cursor session logs (needs format investigation)
 - [ ] Windsurf / Cline support — same approach as Cursor
 

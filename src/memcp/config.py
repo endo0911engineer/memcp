@@ -23,6 +23,11 @@ sources:
     enabled: true
     # since: "2026-07-01T00:00:00+00:00"  # only ingest logs modified after this time
 
+  codex:
+    scan_dir: ~/.codex/sessions
+    enabled: true
+    # since: "2026-07-01T00:00:00+00:00"  # only ingest logs modified after this time
+
   # To add Cursor support, uncomment and create src/memcp/ingest/parsers/cursor.py:
   # cursor:
   #   scan_dir: ~/.cursor/logs
@@ -40,6 +45,11 @@ _DEFAULTS: dict[str, Any] = {
     "sources": {
         "claude_code": {
             "scan_dir": "~/.claude/projects",
+            "enabled": True,
+            "since": None,
+        },
+        "codex": {
+            "scan_dir": "~/.codex/sessions",
             "enabled": True,
             "since": None,
         },
