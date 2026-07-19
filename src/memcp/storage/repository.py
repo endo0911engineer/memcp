@@ -29,6 +29,17 @@ def session_exists(conn: sqlite3.Connection, session_id: str) -> bool:
     return row is not None
 
 
+def _build_body(
+    title: str,
+    repository: str,
+    branch: str,
+    message_contents: list[str],
+    tool_call_texts: list[str],
+) -> str:
+    parts = [title, repository, branch] + message_contents + tool_call_texts
+    return " ".join(filter(None, parts))
+
+
 def insert_session(
     conn: sqlite3.Connection,
     session: Session,
@@ -62,14 +73,49 @@ def insert_session(
             [(tc.id, tc.session_id, tc.tool_name, tc.arguments, tc.result) for tc in tool_calls],
         )
 
-        body_parts = [session.title, session.repository, session.branch]
-        body_parts += [m.content for m in messages]
-        body_parts += [f"{tc.tool_name} {tc.arguments}" for tc in tool_calls]
-        body = " ".join(filter(None, body_parts))
+        body = _build_body(
+            session.title,
+            session.repository,
+            session.branch,
+            [m.content for m in messages],
+            [f"{tc.tool_name} {tc.arguments}" for tc in tool_calls],
+        )
         conn.execute(
             "INSERT INTO sessions_fts(session_id, body) VALUES (?, ?)",
             (session.id, body),
         )
+
+
+def rebuild_fts_index(conn: sqlite3.Connection) -> None:
+    """Repopulate sessions_fts from sessions/messages/tool_calls.
+
+    Used when sessions_fts is dropped and recreated with a different
+    tokenizer (see storage/db.py's _ensure_fts_schema) — the FTS index is
+    derived data, so it can always be rebuilt from the tables that hold the
+    actual source of truth.
+    """
+    with conn:
+        conn.execute("DELETE FROM sessions_fts")
+        for session_row in conn.execute("SELECT id, title, repository, branch FROM sessions"):
+            session_id = session_row["id"]
+            messages = conn.execute(
+                "SELECT content FROM messages WHERE session_id = ?", (session_id,)
+            ).fetchall()
+            tool_calls = conn.execute(
+                "SELECT tool_name, arguments FROM tool_calls WHERE session_id = ?",
+                (session_id,),
+            ).fetchall()
+            body = _build_body(
+                session_row["title"],
+                session_row["repository"],
+                session_row["branch"],
+                [m["content"] for m in messages],
+                [f"{tc['tool_name']} {tc['arguments']}" for tc in tool_calls],
+            )
+            conn.execute(
+                "INSERT INTO sessions_fts(session_id, body) VALUES (?, ?)",
+                (session_id, body),
+            )
 
 
 def get_session(conn: sqlite3.Connection, session_id: str) -> Session | None:
