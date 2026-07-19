@@ -4,8 +4,8 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 
 from memcp.config import load as load_config
-from memcp.ingest.parsers.claude import parse as claude_parse
 from memcp.ingest.pipeline import ingest_one
+from memcp.ingest.sources import resolve_source
 from memcp.search.fts import search as fts_search
 from memcp.storage import repository as repo
 from memcp.storage.db import connect, init_schema
@@ -28,15 +28,23 @@ def _conn() -> sqlite3.Connection:
 @mcp.tool()
 def ingest_session(path: str) -> str:
     """
-    Ingest a Claude Code JSONL session log into the memory database.
-    Call this to store a finished session so it can be searched in the future.
-    The path should point to a .jsonl file under ~/.claude/projects/.
+    Ingest a session log into the memory database (Claude Code, Codex CLI, or
+    any other configured source). Call this to store a finished session so it
+    can be searched in the future. The path must fall under one of the
+    scan_dir directories configured in ~/.agent-memory/config.yaml.
     """
     log_path = Path(path)
     if not log_path.exists():
         return f"Error: file not found: {path}"
 
-    result = ingest_one(_conn(), log_path, claude_parse)
+    source = resolve_source(load_config(), log_path)
+    if source is None:
+        return (
+            f"Error: {path} is not under any configured source's scan_dir "
+            "(see ~/.agent-memory/config.yaml)"
+        )
+
+    result = ingest_one(_conn(), log_path, source.parse_fn)
 
     if not result.was_new:
         return f"Already ingested: {result.session.title!r} ({result.session.id})"

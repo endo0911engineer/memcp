@@ -103,7 +103,7 @@ Defined in `src/memcp/mcp/server.py`. Claude calls these automatically when rele
 | `search_memory(query, limit)` | Full-text search across all past sessions |
 | `read_session(session_id, query, max_messages)` | Read a session transcript; `query` filters to matching messages only |
 | `list_recent_sessions(limit)` | List sessions in reverse chronological order |
-| `ingest_session(path)` | Manually ingest a specific `.jsonl` file |
+| `ingest_session(path)` | Manually ingest a specific `.jsonl` file (must be under a configured source's `scan_dir`) |
 
 `search_memory` and `read_session` are the primary tools. Claude uses them when the user references past work, asks about previous decisions, or needs historical context.
 

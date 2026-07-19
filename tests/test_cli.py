@@ -61,9 +61,15 @@ def _write_log(directory: Path, session_id: str, title: str = "Test session") ->
 
 
 class TestIngestCommand:
+    def _make_sources(self, scan_dir: Path) -> list[Source]:
+        return [Source(name="claude_code", scan_dir=scan_dir, parse_fn=claude_parse)]
+
     def test_ingest_specific_file(self, runner: CliRunner, db_path: Path, tmp_path: Path) -> None:
         log = _write_log(tmp_path, "cli-test-001")
-        with patch("memcp.cli._open_conn", side_effect=lambda: _fresh_conn(db_path)):
+        with (
+            patch("memcp.cli._open_conn", side_effect=lambda: _fresh_conn(db_path)),
+            patch("memcp.ingest.sources.get_sources", return_value=self._make_sources(tmp_path)),
+        ):
             result = runner.invoke(main, ["ingest", str(log)])
         assert result.exit_code == 0
         assert "Ingested" in result.output
@@ -77,10 +83,27 @@ class TestIngestCommand:
 
     def test_ingest_duplicate_skips(self, runner: CliRunner, db_path: Path, tmp_path: Path) -> None:
         log = _write_log(tmp_path, "cli-dup-001")
-        with patch("memcp.cli._open_conn", side_effect=lambda: _fresh_conn(db_path)):
+        with (
+            patch("memcp.cli._open_conn", side_effect=lambda: _fresh_conn(db_path)),
+            patch("memcp.ingest.sources.get_sources", return_value=self._make_sources(tmp_path)),
+        ):
             runner.invoke(main, ["ingest", str(log)])
             result = runner.invoke(main, ["ingest", str(log)])
         assert "Already ingested" in result.output
+
+    def test_ingest_path_outside_any_source_errors(
+        self, runner: CliRunner, db_path: Path, tmp_path: Path
+    ) -> None:
+        log = _write_log(tmp_path, "cli-unknown-001")
+        other_dir = tmp_path / "not-a-scan-dir"
+        other_dir.mkdir()
+        with (
+            patch("memcp.cli._open_conn", side_effect=lambda: _fresh_conn(db_path)),
+            patch("memcp.ingest.sources.get_sources", return_value=self._make_sources(other_dir)),
+        ):
+            result = runner.invoke(main, ["ingest", str(log)])
+        assert result.exit_code != 0
+        assert "not under any configured source" in result.output
 
 
 class TestIngestNewCommand:
