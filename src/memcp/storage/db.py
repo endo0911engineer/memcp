@@ -27,10 +27,14 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     arguments   TEXT NOT NULL DEFAULT '{}',
     result      TEXT NOT NULL DEFAULT ''
 );
-
-CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts
-USING fts5(session_id UNINDEXED, body, tokenize='porter unicode61');
 """
+
+# `porter unicode61` never segments CJK text (whole runs of Japanese/Chinese
+# characters index as a single token), so keyword search silently fails for
+# those languages. `trigram` does true substring matching instead. This is
+# fixed at CREATE time, so bumping it requires dropping and rebuilding
+# sessions_fts for existing databases — see _ensure_fts_schema below.
+_FTS_TOKENIZER = "trigram"
 
 
 def connect(path: str | Path = ":memory:") -> sqlite3.Connection:
@@ -43,3 +47,46 @@ def connect(path: str | Path = ":memory:") -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(_SCHEMA)
+    _ensure_fts_schema(conn)
+
+
+def _ensure_fts_schema(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='sessions_fts'"
+    ).fetchone()
+    table_existed = row is not None
+    up_to_date = table_existed and f"tokenize='{_FTS_TOKENIZER}'" in row[0]
+
+    # A matching tokenizer string alone doesn't prove the index was ever
+    # fully populated: if a previous run crashed between CREATE and
+    # rebuild_fts_index, the table exists and looks current but is empty.
+    # Checking row counts catches that and self-heals instead of silently
+    # leaving every pre-existing session unsearchable forever.
+    if up_to_date and _fts_index_is_complete(conn):
+        return
+
+    if table_existed and not up_to_date:
+        conn.execute("DROP TABLE sessions_fts")
+
+    if not up_to_date:
+        try:
+            conn.execute(
+                "CREATE VIRTUAL TABLE sessions_fts "
+                f"USING fts5(session_id UNINDEXED, body, tokenize='{_FTS_TOKENIZER}')"
+            )
+        except sqlite3.OperationalError as exc:
+            raise RuntimeError(
+                f"This SQLite build does not support the FTS5 '{_FTS_TOKENIZER}' tokenizer "
+                "(requires SQLite 3.34 or newer). Upgrade your Python/SQLite installation "
+                "to use memcp."
+            ) from exc
+
+    from memcp.storage.repository import rebuild_fts_index
+
+    rebuild_fts_index(conn)
+
+
+def _fts_index_is_complete(conn: sqlite3.Connection) -> bool:
+    session_count: int = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+    fts_count: int = conn.execute("SELECT COUNT(*) FROM sessions_fts").fetchone()[0]
+    return fts_count >= session_count
