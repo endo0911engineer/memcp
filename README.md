@@ -107,6 +107,8 @@ Defined in `src/memcp/mcp/server.py`. Claude calls these automatically when rele
 
 `search_memory` and `read_session` are the primary tools. Claude uses them when the user references past work, asks about previous decisions, or needs historical context.
 
+**Registering the MCP server is not enough on its own.** An agent only calls `search_memory` proactively (without being explicitly told to) if it has been instructed to — this repo's `CLAUDE.md` and `AGENTS.md` both carry a "proactively call `search_memory`" instruction, which is why it works out of the box here. In any *other* project where you want an agent to search memcp on its own, add the same instruction to that project's `CLAUDE.md` (Claude Code) or `AGENTS.md` (Codex CLI and other AGENTS.md-reading tools) — otherwise the tool is registered and callable, but the agent will only use it if you ask explicitly in chat.
+
 ---
 
 ## CLI
