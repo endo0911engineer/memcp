@@ -202,3 +202,62 @@ class TestCJKSearch:
         result_ids = {r.session.id for r in results}
         assert "sess_literal" in result_ids
         assert "sess_wildcard_victim" not in result_ids
+
+
+class TestConversationalQuery:
+    """A query typed as a natural sentence ('why did we pick X again?')
+    shouldn't need every filler word to literally appear in the session —
+    see _STOPWORDS and the OR-based match in _search_fts."""
+
+    def test_natural_sentence_finds_session_despite_filler_words(
+        self, conn: sqlite3.Connection
+    ) -> None:
+        _insert(
+            conn,
+            "sess_db",
+            "DB library choice",
+            ["We discussed picking SQLAlchemy for the internal tool's DB library"],
+        )
+        _insert(
+            conn,
+            "sess_unrelated",
+            "Deploy notes",
+            ["Notes about the deploy pipeline and internal tool release process"],
+        )
+
+        results = search(conn, "why did we pick that DB library for the internal tool again")
+        result_ids = {r.session.id for r in results}
+        assert "sess_db" in result_ids
+
+    def test_japanese_natural_sentence_finds_session_despite_filler_words(
+        self, conn: sqlite3.Connection
+    ) -> None:
+        _insert(
+            conn,
+            "sess_db",
+            "DBライブラリ選定",
+            ["社内ツールのDBライブラリはSQLAlchemyとAlembicに決定した"],
+        )
+        _insert(conn, "sess_other", "Other", ["関係ない別の作業メモ"])
+
+        results = search(conn, "社内ツール DB なんで選定したんだっけ")
+        result_ids = {r.session.id for r in results}
+        assert "sess_db" in result_ids
+
+    def test_all_stopword_query_does_not_crash(self, conn: sqlite3.Connection) -> None:
+        _insert(conn, "sess_a", "A", ["the quick fox jumped"])
+
+        results = search(conn, "the of and")
+        assert isinstance(results, list)
+
+    def test_multi_word_query_no_longer_requires_every_word(self, conn: sqlite3.Connection) -> None:
+        """Same fixture as test_multi_word_query above, but pinning down the
+        OR semantics explicitly: a session matching only one of two long
+        tokens should still be returned (just ranked below a full match)."""
+        _insert(conn, "sess_race", "Race fix", ["race condition in payment processor"])
+        _insert(conn, "sess_race_only", "Other", ["a totally unrelated race report"])
+
+        results = search(conn, "race condition")
+        result_ids = {r.session.id for r in results}
+        assert "sess_race" in result_ids
+        assert "sess_race_only" in result_ids
