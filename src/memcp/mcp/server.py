@@ -108,7 +108,8 @@ def read_session(session_id: str, query: str = "", max_messages: int = 20) -> st
     else:
         messages = repo.get_messages(conn, session_id)[:max_messages]
 
-    tool_calls = repo.get_tool_calls(conn, session_id)
+    all_tool_calls = repo.get_tool_calls(conn, session_id)
+    tool_calls = all_tool_calls[:max_messages]
 
     lines = [
         f"Session  : {session.title}",
@@ -127,7 +128,7 @@ def read_session(session_id: str, query: str = "", max_messages: int = 20) -> st
 
     if tool_calls:
         lines.append("─" * 60)
-        lines.append(f"Tool calls ({len(tool_calls)}):")
+        lines.append(f"Tool calls ({len(tool_calls)} of {len(all_tool_calls)}):")
         for tc in tool_calls:
             lines.append(f"  {tc.tool_name}  {tc.arguments[:120]}")
             if tc.result:

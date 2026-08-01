@@ -269,6 +269,33 @@ class TestReadSession:
         assert "Bash" in result
         assert "file1.py" in result
 
+    def test_caps_tool_calls_at_max_messages(self, db: sqlite3.Connection) -> None:
+        session = Session(
+            id="sess-many-tc",
+            repository="/code",
+            branch="main",
+            started_at=datetime(2026, 6, 23, 10, 0),
+            ended_at=None,
+            title="Many tool calls",
+            path="/tmp/sess-many-tc.jsonl",
+        )
+        tool_calls = [
+            ToolCall(
+                id=f"tc-{i}",
+                session_id="sess-many-tc",
+                tool_name="Bash",
+                arguments=f'{{"command": "step {i}"}}',
+                result=f"output {i}",
+            )
+            for i in range(30)
+        ]
+        repo.insert_session(db, session, [], tool_calls)
+
+        result = server.read_session("sess-many-tc", max_messages=5)
+        assert "output 0" in result
+        assert "output 29" not in result
+        assert "Tool calls (5 of 30)" in result
+
 
 class TestListRecentSessions:
     def test_lists_sessions_newest_first(self, db: sqlite3.Connection) -> None:
